@@ -24,18 +24,30 @@ export type SlashCommandTag =
     | { type: 'stdout'; text: string }
     | { type: 'none' }
 
-const COMMAND_PATTERN =
-    /^<command-name>([\s\S]*?)<\/command-name>\s*<command-message>([\s\S]*?)<\/command-message>\s*<command-args>([\s\S]*?)<\/command-args>\s*$/
-const STDOUT_PATTERN = /^<local-command-stdout>([\s\S]*?)<\/local-command-stdout>\s*$/
+const COMMAND_NAME_PATTERN = /<command-name>([\s\S]*?)<\/command-name>/
+const COMMAND_MESSAGE_PATTERN = /<command-message>([\s\S]*?)<\/command-message>/
+const COMMAND_ARGS_PATTERN = /<command-args>([\s\S]*?)<\/command-args>/
+const STDOUT_PATTERN = /<local-command-stdout>([\s\S]*?)<\/local-command-stdout>/
 
-/** Detects the tag-wrapped slash-command shapes Claude Code emits for user-typed commands. */
+/**
+ * Detects the tag-wrapped slash-command shapes Claude Code emits for user-typed commands.
+ * The three <command-*> tags aren't always in name/message/args order (observed: message before
+ * name), so each is matched independently rather than with one fixed-order regex.
+ */
 export function parseSlashCommandTags(text: string): SlashCommandTag {
     const trimmed = text.trim()
     if (trimmed.startsWith('<local-command-caveat>')) return { type: 'caveat' }
 
-    const commandMatch = trimmed.match(COMMAND_PATTERN)
-    if (commandMatch) {
-        return { type: 'command', name: commandMatch[1].trim(), message: commandMatch[2].trim(), args: commandMatch[3].trim() }
+    const nameMatch = trimmed.match(COMMAND_NAME_PATTERN)
+    if (nameMatch) {
+        const messageMatch = trimmed.match(COMMAND_MESSAGE_PATTERN)
+        const argsMatch = trimmed.match(COMMAND_ARGS_PATTERN)
+        return {
+            type: 'command',
+            name: nameMatch[1].trim(),
+            message: messageMatch ? messageMatch[1].trim() : '',
+            args: argsMatch ? argsMatch[1].trim() : '',
+        }
     }
 
     const stdoutMatch = trimmed.match(STDOUT_PATTERN)
