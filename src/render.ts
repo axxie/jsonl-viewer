@@ -136,7 +136,7 @@ function renderToolCard(item: Extract<TimelineItem, { kind: 'tool' }>): HTMLElem
         h('span', { class: 'tool-icon', html: meta.icon }),
         h('span', { class: 'tool-label', text: meta.label || item.name }),
     ])
-    if (summaryText) summary.appendChild(h('code', { class: 'tool-summary', text: summaryText }))
+    if (summaryText) summary.appendChild(h('code', { class: 'tool-summary', text: summaryText, attrs: { title: summaryText } }))
     if (item.status === 'pending') summary.appendChild(h('span', { class: 'result-badge badge-pending', text: 'no result recorded' }))
     if (item.status === 'error') summary.appendChild(h('span', { class: 'result-badge badge-error', text: 'error' }))
     details.appendChild(summary)
