@@ -180,6 +180,11 @@ function buildTimelineItems(records: RawRecord[], opts: BuildOptions = {}): Time
     const emittedGroups = new Set<string>()
     let lastMode: string | undefined
     let lastPermissionMode: string | undefined
+    // A Task call's synchronous tool_result is often just a launch acknowledgement — the
+    // subagent's actual report arrives later as its own injected (non-human) user turn. Track
+    // how many Task launches are still awaiting that report so the next injected turn can be
+    // attributed to one, rather than showing as generic unlabeled content.
+    let pendingSubagentReports = 0
 
     for (const record of records) {
         if (isSidechainRecord(record)) {
@@ -202,8 +207,11 @@ function buildTimelineItems(records: RawRecord[], opts: BuildOptions = {}): Time
                     if (!handleTaggedCommand(content, items)) {
                         if (isHumanTyped(record)) {
                             items.push({ kind: 'message', role: 'user', text: content, uuid: rec.uuid })
+                        } else if (pendingSubagentReports > 0) {
+                            pendingSubagentReports--
+                            items.push({ kind: 'injected', text: content, variant: 'subagentReport' })
                         } else {
-                            items.push({ kind: 'injected', text: content })
+                            items.push({ kind: 'injected', text: content, variant: 'other' })
                         }
                     }
                 } else if (Array.isArray(content)) {
@@ -246,6 +254,8 @@ function buildTimelineItems(records: RawRecord[], opts: BuildOptions = {}): Time
                                 continue
                             }
                         }
+
+                        if (toolUse.name === 'Task') pendingSubagentReports++
 
                         items.push({
                             kind: 'tool',

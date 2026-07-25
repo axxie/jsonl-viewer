@@ -58,6 +58,8 @@ const SLASH_COMMAND_ICON =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 5 14h5l-1 8 9-12h-5z"/></svg>'
 const INJECTED_ICON =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="m7 10 5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>'
+const SUBAGENT_ICON =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="5" r="2.3"/><path d="M12 7.3V11M12 11H7v2M12 11h5v2"/><circle cx="7" cy="16.5" r="2.3"/><circle cx="17" cy="16.5" r="2.3"/></svg>'
 
 function renderMessage(item: Extract<TimelineItem, { kind: 'message' }>): HTMLElement {
     const isUser = item.role === 'user'
@@ -230,10 +232,17 @@ function renderOrphanResult(item: Extract<TimelineItem, { kind: 'orphanResult' }
 /** A user-role turn that wasn't typed by a human (e.g. a subagent's finished report handed back
  *  to its orchestrator, or a background task notification) — rendered distinctly from real chat. */
 function renderInjected(item: Extract<TimelineItem, { kind: 'injected' }>): HTMLElement {
-    const wrap = h('div', { class: 'injected' })
-    wrap.appendChild(h('div', { class: 'injected-label', html: `${INJECTED_ICON}<span>Injected content (not typed by a human)</span>` }))
-    wrap.appendChild(markdownEl('div', item.text, 'injected-body'))
-    return wrap
+    const isSubagentReport = item.variant === 'subagentReport'
+    const icon = isSubagentReport ? SUBAGENT_ICON : INJECTED_ICON
+    const label = isSubagentReport ? 'Subagent report' : 'System message'
+
+    return h('div', { class: 'msg msg-injected' }, [
+        h('div', { class: 'msg-avatar msg-avatar-injected', html: icon }),
+        h('div', { class: 'msg-bubble' }, [
+            h('div', { class: 'injected-label', text: label, attrs: { title: 'Injected content — not typed by a human' } }),
+            markdownEl('div', item.text, 'msg-body'),
+        ]),
+    ])
 }
 
 function renderSubagentGroup(item: Extract<TimelineItem, { kind: 'subagentGroup' }>): HTMLElement {
