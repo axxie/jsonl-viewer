@@ -446,6 +446,14 @@ body.drag-active .drag-overlay {
     background: none;
 }
 
+/* Expanded cards show the full summary (command, path, pattern, ...) instead of clipping it. */
+.tool-card[open] > summary .tool-summary {
+    overflow: visible;
+    text-overflow: unset;
+    white-space: normal;
+    word-break: break-word;
+}
+
 .tool-body {
     padding: 0 14px 14px;
 }
