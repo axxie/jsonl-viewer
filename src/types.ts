@@ -160,6 +160,7 @@ export type TimelineItem =
     | { kind: 'slashCommand'; name: string; args: string; output?: string }
     | { kind: 'system'; label: string; detail?: string; level?: 'info' | 'warning' | 'bookkeeping' }
     | { kind: 'orphanResult'; text: string }
+    | { kind: 'injected'; text: string }
     | { kind: 'subagentGroup'; agentId: string; items: TimelineItem[] }
 
 export interface Session {

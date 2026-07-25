@@ -299,26 +299,31 @@ body.drag-active .drag-overlay {
     border-top-right-radius: 4px;
 }
 
-.msg-body {
+.msg-body,
+.injected-body {
     overflow-wrap: anywhere;
 }
 
-.msg-body > :first-child {
+.msg-body > :first-child,
+.injected-body > :first-child {
     margin-top: 0;
 }
 
-.msg-body > :last-child {
+.msg-body > :last-child,
+.injected-body > :last-child {
     margin-bottom: 0;
 }
 
-.msg-body pre {
+.msg-body pre,
+.injected-body pre {
     background: var(--code-bg);
     padding: 10px 12px;
     border-radius: 8px;
     overflow: auto;
 }
 
-.msg-body code {
+.msg-body code,
+.injected-body code {
     background: var(--code-bg);
     padding: 1px 5px;
     border-radius: 4px;
@@ -326,13 +331,40 @@ body.drag-active .drag-overlay {
     font-size: 0.88em;
 }
 
-.msg-body pre code {
+.msg-body pre code,
+.injected-body pre code {
     background: none;
     padding: 0;
 }
 
-.msg-body a {
+.msg-body a,
+.injected-body a {
     color: var(--accent);
+}
+
+/* --- Injected (non-human) content --- */
+
+.injected {
+    border: 1px dashed var(--border);
+    border-radius: 10px;
+    padding: 10px 14px;
+    background: var(--bg-panel);
+}
+
+.injected-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--text-muted);
+    margin-bottom: 6px;
+}
+
+.injected-label svg {
+    width: 13px;
+    height: 13px;
 }
 
 /* --- Thinking --- */

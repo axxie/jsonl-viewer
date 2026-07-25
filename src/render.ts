@@ -54,6 +54,8 @@ const ORPHAN_ICON =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>'
 const CHEVRON_ICON =
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>'
+const INJECTED_ICON =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v11"/><path d="m7 10 5 5 5-5"/><path d="M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>'
 
 function renderMessage(item: Extract<TimelineItem, { kind: 'message' }>): HTMLElement {
     const isUser = item.role === 'user'
@@ -223,6 +225,15 @@ function renderOrphanResult(item: Extract<TimelineItem, { kind: 'orphanResult' }
     return details
 }
 
+/** A user-role turn that wasn't typed by a human (e.g. a subagent's finished report handed back
+ *  to its orchestrator, or a background task notification) — rendered distinctly from real chat. */
+function renderInjected(item: Extract<TimelineItem, { kind: 'injected' }>): HTMLElement {
+    const wrap = h('div', { class: 'injected' })
+    wrap.appendChild(h('div', { class: 'injected-label', html: `${INJECTED_ICON}<span>Injected content (not typed by a human)</span>` }))
+    wrap.appendChild(markdownEl('div', item.text, 'injected-body'))
+    return wrap
+}
+
 function renderSubagentGroup(item: Extract<TimelineItem, { kind: 'subagentGroup' }>): HTMLElement {
     const details = h('details', { class: 'subagent-group' })
     details.appendChild(
@@ -256,6 +267,8 @@ function renderItem(item: TimelineItem): HTMLElement {
             return renderSystem(item)
         case 'orphanResult':
             return renderOrphanResult(item)
+        case 'injected':
+            return renderInjected(item)
         case 'subagentGroup':
             return renderSubagentGroup(item)
     }

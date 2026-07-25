@@ -95,6 +95,18 @@ function asString(v: unknown): string | undefined {
     return typeof v === 'string' ? v : undefined
 }
 
+/**
+ * Genuine human-typed turns carry origin:{kind:"human"} (confirmed against real transcripts).
+ * Everything else with a plain-string `user`-role message — a subagent's finished report handed
+ * back to its orchestrator, a background task notification, an unrecognized injected note — is
+ * still API-shaped as role:"user" (the Messages API has no "environment" role) but did not come
+ * from the person at the keyboard, so it must not be rendered as if it did.
+ */
+function isHumanTyped(record: RawRecord): boolean {
+    const origin = record.origin as { kind?: unknown } | undefined
+    return !!origin && origin.kind === 'human'
+}
+
 function describeAttachment(record: RawRecord): string {
     const attachment = record.attachment as { type?: string } | undefined
     switch (attachment?.type) {
@@ -188,7 +200,11 @@ function buildTimelineItems(records: RawRecord[], opts: BuildOptions = {}): Time
                 const content = rec.message?.content
                 if (typeof content === 'string') {
                     if (!handleTaggedCommand(content, items)) {
-                        items.push({ kind: 'message', role: 'user', text: content, uuid: rec.uuid })
+                        if (isHumanTyped(record)) {
+                            items.push({ kind: 'message', role: 'user', text: content, uuid: rec.uuid })
+                        } else {
+                            items.push({ kind: 'injected', text: content })
+                        }
                     }
                 } else if (Array.isArray(content)) {
                     for (const block of content) {
