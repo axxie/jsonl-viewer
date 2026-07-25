@@ -1,5 +1,7 @@
+import { diffLines } from './diff.ts'
 import { renderMarkdown } from './markdown.ts'
 import { getToolMeta, PILL_ICONS } from './tools.ts'
+import type { DiffOp } from './diff.ts'
 import type { ResolvedToolResult, Session, TimelineItem } from './types.ts'
 
 const SYNC_RENDER_THRESHOLD = 300
@@ -88,14 +90,95 @@ function renderTodoList(todos: unknown[]): HTMLElement {
     return list
 }
 
-/** A simplified before/after view for Edit calls — not a true line-diff, just old vs. new blocks. */
+type SplitRow = { left: string | null; right: string | null; equal: boolean }
+
+/** Groups consecutive remove/add ops into hunks and zips each hunk's lines into aligned rows. */
+function buildSplitRows(ops: DiffOp[]): SplitRow[] {
+    const rows: SplitRow[] = []
+    let i = 0
+    while (i < ops.length) {
+        const op = ops[i]
+        if (op.type === 'equal') {
+            rows.push({ left: op.text, right: op.text, equal: true })
+            i++
+            continue
+        }
+        const removes: string[] = []
+        const adds: string[] = []
+        while (i < ops.length && ops[i].type === 'remove') removes.push(ops[i++].text)
+        while (i < ops.length && ops[i].type === 'add') adds.push(ops[i++].text)
+        const count = Math.max(removes.length, adds.length)
+        for (let k = 0; k < count; k++) {
+            rows.push({ left: removes[k] ?? null, right: adds[k] ?? null, equal: false })
+        }
+    }
+    return rows
+}
+
+function diffLineRow(marker: string, text: string, cls: string): HTMLElement {
+    return h('div', { class: `diff-line ${cls}` }, [
+        h('span', { class: 'diff-marker', text: marker }),
+        h('span', { class: 'diff-text', text }),
+    ])
+}
+
+function renderInlineDiff(ops: DiffOp[]): HTMLElement {
+    const wrap = h('div', { class: 'diff-inline' })
+    for (const op of ops) {
+        if (op.type === 'add') wrap.appendChild(diffLineRow('+', op.text, 'diff-line-add'))
+        else if (op.type === 'remove') wrap.appendChild(diffLineRow('-', op.text, 'diff-line-remove'))
+        else wrap.appendChild(diffLineRow(' ', op.text, 'diff-line-context'))
+    }
+    return wrap
+}
+
+function splitCell(text: string | null, side: 'old' | 'new', changed: boolean): HTMLElement {
+    if (text === null) return h('div', { class: 'diff-split-cell diff-empty' })
+    return h('div', { class: `diff-split-cell diff-${side}-cell${changed ? ' changed' : ''}` }, [h('span', { text })])
+}
+
+function renderSplitDiff(ops: DiffOp[]): HTMLElement {
+    const wrap = h('div', { class: 'diff-split' })
+    for (const row of buildSplitRows(ops)) {
+        wrap.appendChild(splitCell(row.left, 'old', !row.equal))
+        wrap.appendChild(splitCell(row.right, 'new', !row.equal))
+    }
+    return wrap
+}
+
+type DiffMode = 'inline' | 'split'
+
+/** Edit calls: a line-level diff, switchable between an inline (+/-) view and a side-by-side view. */
 function renderEditDiff(input: Record<string, unknown>): HTMLElement {
     const oldStr = typeof input.old_string === 'string' ? input.old_string : ''
     const newStr = typeof input.new_string === 'string' ? input.new_string : ''
-    return h('div', { class: 'edit-diff' }, [
-        h('div', { class: 'diff-old' }, [codeBlock(oldStr)]),
-        h('div', { class: 'diff-new' }, [codeBlock(newStr)]),
-    ])
+    const ops = diffLines(oldStr, newStr)
+
+    let mode: DiffMode = 'inline'
+    const body = h('div', { class: 'diff-body' })
+    const inlineBtn = h('button', { class: 'diff-mode-btn active', text: 'Inline' }) as HTMLButtonElement
+    const splitBtn = h('button', { class: 'diff-mode-btn', text: 'Side by side' }) as HTMLButtonElement
+
+    function renderBody(): void {
+        body.replaceChildren(mode === 'inline' ? renderInlineDiff(ops) : renderSplitDiff(ops))
+    }
+    function setMode(next: DiffMode): void {
+        mode = next
+        inlineBtn.classList.toggle('active', mode === 'inline')
+        splitBtn.classList.toggle('active', mode === 'split')
+        renderBody()
+    }
+    inlineBtn.addEventListener('click', (e) => {
+        e.preventDefault()
+        setMode('inline')
+    })
+    splitBtn.addEventListener('click', (e) => {
+        e.preventDefault()
+        setMode('split')
+    })
+    renderBody()
+
+    return h('div', { class: 'edit-diff' }, [h('div', { class: 'diff-toolbar' }, [inlineBtn, splitBtn]), body])
 }
 
 function formatBashResult(result: ResolvedToolResult): HTMLElement {

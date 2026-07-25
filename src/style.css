@@ -15,6 +15,8 @@
     --warning-border: rgba(217, 119, 6, 0.4);
     --warning-text: #92400e;
     --success-bg: rgba(22, 163, 74, 0.1);
+    --success-border: rgba(22, 163, 74, 0.4);
+    --success-text: #15803d;
     --injected-bg: rgba(13, 148, 136, 0.08);
     --injected-border: rgba(13, 148, 136, 0.35);
     --injected-color: #0f766e;
@@ -43,6 +45,8 @@
         --warning-border: rgba(251, 191, 36, 0.4);
         --warning-text: #fcd34d;
         --success-bg: rgba(74, 222, 128, 0.14);
+        --success-border: rgba(74, 222, 128, 0.4);
+        --success-text: #86efac;
         --injected-bg: rgba(45, 212, 191, 0.12);
         --injected-border: rgba(45, 212, 191, 0.4);
         --injected-color: #5eead4;
@@ -548,15 +552,96 @@ body.drag-active .drag-overlay {
 .edit-diff {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 8px;
 }
 
-.diff-old .code-block {
-    background: var(--danger-bg);
+.diff-toolbar {
+    display: flex;
+    gap: 6px;
 }
 
-.diff-new .code-block {
+.diff-mode-btn {
+    background: none;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 10px;
+    font-size: 12px;
+    cursor: pointer;
+    color: var(--text-muted);
+}
+
+.diff-mode-btn.active {
+    background: var(--accent-bg);
+    border-color: var(--accent-border);
+    color: var(--accent);
+}
+
+.diff-inline,
+.diff-split {
+    background: var(--code-bg);
+    border-radius: 8px;
+    font-family: var(--mono);
+    font-size: 12px;
+    overflow: auto;
+    max-height: 420px;
+}
+
+.diff-line {
+    display: flex;
+    padding: 1px 10px;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.diff-marker {
+    width: 14px;
+    flex-shrink: 0;
+    text-align: center;
+    opacity: 0.7;
+}
+
+.diff-text {
+    flex: 1;
+    min-width: 0;
+}
+
+.diff-line-add {
     background: var(--success-bg);
+    color: var(--success-text);
+}
+
+.diff-line-remove {
+    background: var(--danger-bg);
+    color: var(--danger-text);
+}
+
+.diff-split {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1px;
+    background: var(--border);
+}
+
+.diff-split-cell {
+    background: var(--code-bg);
+    padding: 1px 10px;
+    white-space: pre-wrap;
+    word-break: break-word;
+}
+
+.diff-old-cell.changed {
+    background: var(--danger-bg);
+    color: var(--danger-text);
+}
+
+.diff-new-cell.changed {
+    background: var(--success-bg);
+    color: var(--success-text);
+}
+
+.diff-empty {
+    background: var(--code-bg);
+    opacity: 0.5;
 }
 
 /* --- Todo list --- */
