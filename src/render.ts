@@ -148,35 +148,43 @@ function renderSplitDiff(ops: DiffOp[]): HTMLElement {
 
 type DiffMode = 'inline' | 'split'
 
+// The inline/side-by-side toggle applies to every Edit card at once, not just the one clicked.
+// Reset at the start of each renderTimelineIncremental call so cards from a previously loaded
+// session don't linger as subscribers once a new file is opened.
+let globalDiffMode: DiffMode = 'inline'
+let diffModeSubscribers: Array<(mode: DiffMode) => void> = []
+
+function setGlobalDiffMode(mode: DiffMode): void {
+    if (mode === globalDiffMode) return
+    globalDiffMode = mode
+    for (const notify of diffModeSubscribers) notify(mode)
+}
+
 /** Edit calls: a line-level diff, switchable between an inline (+/-) view and a side-by-side view. */
 function renderEditDiff(input: Record<string, unknown>): HTMLElement {
     const oldStr = typeof input.old_string === 'string' ? input.old_string : ''
     const newStr = typeof input.new_string === 'string' ? input.new_string : ''
     const ops = diffLines(oldStr, newStr)
 
-    let mode: DiffMode = 'inline'
     const body = h('div', { class: 'diff-body' })
-    const inlineBtn = h('button', { class: 'diff-mode-btn active', text: 'Inline' }) as HTMLButtonElement
+    const inlineBtn = h('button', { class: 'diff-mode-btn', text: 'Inline' }) as HTMLButtonElement
     const splitBtn = h('button', { class: 'diff-mode-btn', text: 'Side by side' }) as HTMLButtonElement
 
-    function renderBody(): void {
-        body.replaceChildren(mode === 'inline' ? renderInlineDiff(ops) : renderSplitDiff(ops))
-    }
-    function setMode(next: DiffMode): void {
-        mode = next
+    function applyMode(mode: DiffMode): void {
         inlineBtn.classList.toggle('active', mode === 'inline')
         splitBtn.classList.toggle('active', mode === 'split')
-        renderBody()
+        body.replaceChildren(mode === 'inline' ? renderInlineDiff(ops) : renderSplitDiff(ops))
     }
     inlineBtn.addEventListener('click', (e) => {
         e.preventDefault()
-        setMode('inline')
+        setGlobalDiffMode('inline')
     })
     splitBtn.addEventListener('click', (e) => {
         e.preventDefault()
-        setMode('split')
+        setGlobalDiffMode('split')
     })
-    renderBody()
+    diffModeSubscribers.push(applyMode)
+    applyMode(globalDiffMode)
 
     return h('div', { class: 'edit-diff' }, [h('div', { class: 'diff-toolbar' }, [inlineBtn, splitBtn]), body])
 }
@@ -370,6 +378,8 @@ function renderItem(item: TimelineItem): HTMLElement {
 
 /** Renders a timeline into `container`, chunking large sessions across animation frames so the tab doesn't freeze. */
 export function renderTimelineIncremental(items: TimelineItem[], container: HTMLElement): void {
+    diffModeSubscribers = []
+
     if (items.length <= SYNC_RENDER_THRESHOLD) {
         const fragment = document.createDocumentFragment()
         for (const item of items) fragment.appendChild(renderItem(item))
