@@ -7,21 +7,23 @@
       href="data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 24 24%22><text y=%2220%22 font-size=%2220%22>💬</text></svg>"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>JSONL Session Viewer</title>
+    <title>Claude Code (JSONL) Session Viewer</title>
   </head>
   <body>
     <div id="app">
       <header class="app-header">
         <div class="app-title">
           <span class="app-logo" aria-hidden="true">💬</span>
-          <h1>JSONL Session Viewer</h1>
+          <h1>Claude Code (JSONL) Session Viewer</h1>
         </div>
         <div class="toolbar" id="toolbar" hidden>
           <label class="toggle">
             <input type="checkbox" id="system-toggle" />
             <span>Show system events</span>
           </label>
-          <button type="button" id="open-file-btn" class="btn">Open file…</button>
+          <button type="button" id="open-file-btn" class="btn">
+            Open file…
+          </button>
         </div>
       </header>
 
@@ -42,7 +44,12 @@
         <div class="drag-overlay-inner">Drop to load session</div>
       </div>
 
-      <input type="file" id="file-input" accept=".jsonl,application/jsonl,text/plain" hidden />
+      <input
+        type="file"
+        id="file-input"
+        accept=".jsonl,application/jsonl,text/plain"
+        hidden
+      />
     </div>
     <script type="module" src="/src/main.ts"></script>
   </body>
