@@ -727,7 +727,13 @@ body.drag-active .drag-overlay {
 
 .slash-command-icon {
     color: var(--accent);
-    font-weight: 700;
+    display: inline-flex;
+    flex-shrink: 0;
+}
+
+.slash-command-icon svg {
+    width: 14px;
+    height: 14px;
 }
 
 .slash-command-name {
