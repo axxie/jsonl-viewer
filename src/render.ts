@@ -1,0 +1,305 @@
+import { renderMarkdown } from './markdown.ts'
+import { getToolMeta, PILL_ICONS } from './tools.ts'
+import type { ResolvedToolResult, Session, TimelineItem } from './types.ts'
+
+const SYNC_RENDER_THRESHOLD = 300
+const TRUNCATE_AT = 2500
+
+type Attrs = Record<string, string | undefined>
+
+function h(tag: string, opts?: { class?: string; attrs?: Attrs; html?: string; text?: string }, children?: Node[]): HTMLElement {
+    const el = document.createElement(tag)
+    if (opts?.class) el.className = opts.class
+    if (opts?.attrs) {
+        for (const [k, v] of Object.entries(opts.attrs)) {
+            if (v !== undefined) el.setAttribute(k, v)
+        }
+    }
+    if (opts?.html !== undefined) el.innerHTML = opts.html
+    if (opts?.text !== undefined) el.textContent = opts.text
+    if (children) for (const child of children) el.appendChild(child)
+    return el
+}
+
+function markdownEl(tag: string, text: string, className?: string): HTMLElement {
+    return h(tag, { class: className, html: renderMarkdown(text) })
+}
+
+/** A <pre> block for raw (non-markdown) text, with a "Show more" expander past TRUNCATE_AT chars. */
+function codeBlock(text: string, className = ''): HTMLElement {
+    const pre = h('pre', { class: `code-block ${className}`.trim() })
+    if (text.length <= TRUNCATE_AT) {
+        pre.textContent = text
+        return pre
+    }
+
+    pre.textContent = text.slice(0, TRUNCATE_AT)
+    const wrap = h('div', { class: 'truncated-block' }, [pre])
+    const btn = h('button', { class: 'show-more-btn', text: `Show ${text.length - TRUNCATE_AT} more characters` }) as HTMLButtonElement
+    btn.addEventListener('click', () => {
+        pre.textContent = text
+        btn.remove()
+    })
+    wrap.appendChild(btn)
+    return wrap
+}
+
+const USER_ICON =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c1.5-4 4-6 7-6s5.5 2 7 6"/></svg>'
+const ASSISTANT_ICON =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v3"/><rect x="4" y="8" width="16" height="12" rx="3"/><circle cx="9" cy="14" r="1.3"/><circle cx="15" cy="14" r="1.3"/></svg>'
+const THINKING_ICON =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="10" r="6"/><path d="M9 20c0-2 1-3 3-3s3 1 3 3M10 20h4"/></svg>'
+const ORPHAN_ICON =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v5M12 16h.01"/></svg>'
+const CHEVRON_ICON =
+    '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m9 6 6 6-6 6"/></svg>'
+
+function renderMessage(item: Extract<TimelineItem, { kind: 'message' }>): HTMLElement {
+    const isUser = item.role === 'user'
+    return h('div', { class: `msg msg-${item.role}` }, [
+        h('div', { class: 'msg-avatar', html: isUser ? USER_ICON : ASSISTANT_ICON }),
+        h('div', { class: 'msg-bubble' }, [markdownEl('div', item.text, 'msg-body')]),
+    ])
+}
+
+function renderThinking(item: Extract<TimelineItem, { kind: 'thinking' }>): HTMLElement {
+    const details = h('details', { class: 'thinking' }) as HTMLDetailsElement
+    details.appendChild(h('summary', { html: `${THINKING_ICON}<span>Thinking</span>` }))
+    details.appendChild(markdownEl('div', item.text, 'thinking-body'))
+    return details
+}
+
+function renderTodoList(todos: unknown[]): HTMLElement {
+    const list = h('ul', { class: 'todo-list' })
+    for (const raw of todos) {
+        if (!raw || typeof raw !== 'object') continue
+        const todo = raw as Record<string, unknown>
+        const status = typeof todo.status === 'string' ? todo.status : 'pending'
+        const content = typeof todo.content === 'string' ? todo.content : JSON.stringify(todo)
+        list.appendChild(h('li', { class: `todo-item todo-${status}`, text: content }))
+    }
+    return list
+}
+
+/** A simplified before/after view for Edit calls — not a true line-diff, just old vs. new blocks. */
+function renderEditDiff(input: Record<string, unknown>): HTMLElement {
+    const oldStr = typeof input.old_string === 'string' ? input.old_string : ''
+    const newStr = typeof input.new_string === 'string' ? input.new_string : ''
+    return h('div', { class: 'edit-diff' }, [
+        h('div', { class: 'diff-old' }, [codeBlock(oldStr)]),
+        h('div', { class: 'diff-new' }, [codeBlock(newStr)]),
+    ])
+}
+
+function formatBashResult(result: ResolvedToolResult): HTMLElement {
+    const wrap = h('div', { class: 'bash-result' })
+    const structured = result.structured as { stdout?: string; stderr?: string; interrupted?: boolean } | undefined
+
+    if (structured && (typeof structured.stdout === 'string' || typeof structured.stderr === 'string')) {
+        if (structured.interrupted) wrap.appendChild(h('div', { class: 'result-badge badge-warning', text: 'Interrupted' }))
+        if (structured.stdout) wrap.appendChild(codeBlock(structured.stdout, 'stdout'))
+        if (structured.stderr) wrap.appendChild(codeBlock(structured.stderr, 'stderr'))
+        if (!structured.stdout && !structured.stderr) wrap.appendChild(h('div', { class: 'result-empty', text: '(no output)' }))
+        return wrap
+    }
+
+    wrap.appendChild(codeBlock(result.text))
+    return wrap
+}
+
+function formatReadResult(result: ResolvedToolResult): HTMLElement {
+    const structured = result.structured as { file?: { content?: string; totalLines?: number } } | undefined
+    if (structured?.file?.content !== undefined) {
+        const wrap = h('div', { class: 'read-result' })
+        if (structured.file.totalLines) {
+            wrap.appendChild(h('div', { class: 'result-meta', text: `${structured.file.totalLines} lines` }))
+        }
+        wrap.appendChild(codeBlock(structured.file.content))
+        return wrap
+    }
+    return codeBlock(result.text)
+}
+
+function renderToolResultBody(name: string, result: ResolvedToolResult): HTMLElement {
+    if (name === 'Bash') return formatBashResult(result)
+    if (name === 'Read') return formatReadResult(result)
+    return codeBlock(result.text)
+}
+
+function renderToolCard(item: Extract<TimelineItem, { kind: 'tool' }>): HTMLElement {
+    const meta = getToolMeta(item.name)
+    const details = h('details', { class: `tool-card status-${item.status}`, attrs: { open: item.status === 'error' ? '' : undefined } }) as HTMLDetailsElement
+
+    const summaryText = meta.summarize(item.input)
+    const summary = h('summary', {}, [
+        h('span', { class: 'tool-icon', html: meta.icon }),
+        h('span', { class: 'tool-label', text: meta.label || item.name }),
+    ])
+    if (summaryText) summary.appendChild(h('code', { class: 'tool-summary', text: summaryText }))
+    if (item.status === 'pending') summary.appendChild(h('span', { class: 'result-badge badge-pending', text: 'no result recorded' }))
+    if (item.status === 'error') summary.appendChild(h('span', { class: 'result-badge badge-error', text: 'error' }))
+    details.appendChild(summary)
+
+    const body = h('div', { class: 'tool-body' })
+
+    if (item.name === 'ExitPlanMode') {
+        const plan = typeof item.input.plan === 'string' ? item.input.plan : ''
+        body.appendChild(markdownEl('div', plan, 'plan-block'))
+    } else if (item.name === 'Edit' && typeof item.input.old_string === 'string') {
+        body.appendChild(renderEditDiff(item.input))
+    } else if (item.name === 'Write' && typeof item.input.content === 'string') {
+        body.appendChild(codeBlock(item.input.content))
+    } else if (item.name === 'TodoWrite' && Array.isArray(item.input.todos)) {
+        body.appendChild(renderTodoList(item.input.todos))
+    } else if (!summaryText || item.name === 'Task') {
+        // Tools whose summary doesn't already say everything: show the raw input too.
+        body.appendChild(codeBlock(JSON.stringify(item.input, null, 2), 'tool-input-json'))
+    }
+
+    if (item.result) {
+        body.appendChild(h('div', { class: 'result-label', text: 'Result' }))
+        body.appendChild(renderToolResultBody(item.name, item.result))
+    }
+
+    details.appendChild(body)
+    return details
+}
+
+function renderQa(item: Extract<TimelineItem, { kind: 'qa' }>): HTMLElement {
+    const card = h('div', { class: 'qa-card' })
+    if (item.header) card.appendChild(h('div', { class: 'qa-header', text: item.header }))
+    card.appendChild(markdownEl('div', item.question, 'qa-question'))
+
+    const answerLower = (item.answer ?? '').toLowerCase()
+    const list = h('ul', { class: 'qa-options' })
+    for (const option of item.options) {
+        const selected = answerLower.length > 0 && answerLower.includes(option.toLowerCase())
+        list.appendChild(h('li', { class: `qa-option${selected ? ' qa-option-selected' : ''}`, text: option }))
+    }
+    if (item.options.length) card.appendChild(list)
+
+    if (item.answer) {
+        card.appendChild(h('div', { class: 'qa-answer-label', text: item.multiSelect ? 'Answers' : 'Answer' }))
+        card.appendChild(h('div', { class: 'qa-answer', text: item.answer }))
+    }
+
+    return card
+}
+
+function renderPill(item: Extract<TimelineItem, { kind: 'pill' }>): HTMLElement {
+    return h('div', { class: 'pill-row' }, [
+        h('div', { class: 'pill' }, [h('span', { class: 'pill-icon', html: PILL_ICONS[item.icon] }), h('span', { text: item.label })]),
+    ])
+}
+
+function renderSlashCommand(item: Extract<TimelineItem, { kind: 'slashCommand' }>): HTMLElement {
+    const chip = h('div', { class: 'slash-command' })
+    const header = h('div', { class: 'slash-command-header' }, [
+        h('span', { class: 'slash-command-icon', text: '/' }),
+        h('span', { class: 'slash-command-name', text: item.name }),
+    ])
+    if (item.args) header.appendChild(h('span', { class: 'slash-command-args', text: item.args }))
+    chip.appendChild(header)
+    if (item.output) chip.appendChild(codeBlock(item.output, 'slash-command-output'))
+    return chip
+}
+
+function renderSystem(item: Extract<TimelineItem, { kind: 'system' }>): HTMLElement {
+    const level = item.level ?? 'bookkeeping'
+    const row = h('div', { class: `system-item level-${level}${level === 'bookkeeping' ? ' system-bookkeeping' : ''}` }, [
+        h('span', { class: 'system-label', text: item.label }),
+    ])
+    if (item.detail) row.appendChild(h('span', { class: 'system-detail', text: item.detail }))
+    return row
+}
+
+function renderOrphanResult(item: Extract<TimelineItem, { kind: 'orphanResult' }>): HTMLElement {
+    const details = h('details', { class: 'tool-card orphan-result' })
+    details.appendChild(h('summary', { html: `${ORPHAN_ICON}<span>Tool result (no matching call in this file)</span>` }))
+    const body = h('div', { class: 'tool-body' })
+    body.appendChild(codeBlock(item.text))
+    details.appendChild(body)
+    return details
+}
+
+function renderSubagentGroup(item: Extract<TimelineItem, { kind: 'subagentGroup' }>): HTMLElement {
+    const details = h('details', { class: 'subagent-group' })
+    details.appendChild(
+        h('summary', {}, [
+            h('span', { class: 'subagent-chevron', html: CHEVRON_ICON }),
+            h('span', { class: 'subagent-icon', html: ASSISTANT_ICON }),
+            h('span', { text: `Subagent transcript (${item.agentId}) · ${item.items.length} events` }),
+        ])
+    )
+    const inner = h('div', { class: 'subagent-body timeline' })
+    for (const child of item.items) inner.appendChild(renderItem(child))
+    details.appendChild(inner)
+    return details
+}
+
+function renderItem(item: TimelineItem): HTMLElement {
+    switch (item.kind) {
+        case 'message':
+            return renderMessage(item)
+        case 'thinking':
+            return renderThinking(item)
+        case 'tool':
+            return renderToolCard(item)
+        case 'qa':
+            return renderQa(item)
+        case 'pill':
+            return renderPill(item)
+        case 'slashCommand':
+            return renderSlashCommand(item)
+        case 'system':
+            return renderSystem(item)
+        case 'orphanResult':
+            return renderOrphanResult(item)
+        case 'subagentGroup':
+            return renderSubagentGroup(item)
+    }
+}
+
+/** Renders a timeline into `container`, chunking large sessions across animation frames so the tab doesn't freeze. */
+export function renderTimelineIncremental(items: TimelineItem[], container: HTMLElement): void {
+    if (items.length <= SYNC_RENDER_THRESHOLD) {
+        const fragment = document.createDocumentFragment()
+        for (const item of items) fragment.appendChild(renderItem(item))
+        container.appendChild(fragment)
+        return
+    }
+
+    const progress = h('div', { class: 'render-progress' })
+    container.appendChild(progress)
+
+    const BATCH_SIZE = 40
+    let index = 0
+
+    function step(): void {
+        const fragment = document.createDocumentFragment()
+        const end = Math.min(index + BATCH_SIZE, items.length)
+        for (; index < end; index++) fragment.appendChild(renderItem(items[index]))
+        container.insertBefore(fragment, progress)
+        if (index < items.length) {
+            progress.textContent = `Rendering… ${index} / ${items.length}`
+            requestAnimationFrame(step)
+        } else {
+            progress.remove()
+        }
+    }
+
+    requestAnimationFrame(step)
+}
+
+export function renderSessionHeader(session: Session): HTMLElement {
+    const parts: string[] = []
+    if (session.title) parts.push(session.title)
+    const meta = h('div', { class: 'session-meta' })
+    if (session.sessionId) meta.appendChild(h('span', { class: 'session-id', text: session.sessionId }))
+    if (session.isWholeFileSidechain) {
+        meta.appendChild(h('span', { class: 'pill subagent-badge' }, [h('span', { html: ASSISTANT_ICON }), h('span', { text: 'Subagent transcript' })]))
+    }
+
+    return h('div', { class: 'session-header' }, [h('h2', { text: parts.join(' — ') || 'Session' }), meta])
+}
