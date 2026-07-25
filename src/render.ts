@@ -1,4 +1,4 @@
-import { diffLines } from './diff.ts'
+import { diffLines, diffWords } from './diff.ts'
 import { renderMarkdown } from './markdown.ts'
 import { getToolMeta, PILL_ICONS } from './tools.ts'
 import type { DiffOp } from './diff.ts'
@@ -115,6 +115,16 @@ function buildSplitRows(ops: DiffOp[]): SplitRow[] {
     return rows
 }
 
+/** Renders word-diff ops as spans, keeping 'equal' text plain and highlighting only the `keep` side's changes. */
+function wordSpans(wordOps: DiffOp[], keep: 'add' | 'remove'): HTMLElement[] {
+    const nodes: HTMLElement[] = []
+    for (const op of wordOps) {
+        if (op.type === 'equal') nodes.push(h('span', { text: op.text }))
+        else if (op.type === keep) nodes.push(h('span', { class: `diff-word-${keep}`, text: op.text }))
+    }
+    return nodes
+}
+
 function diffLineRow(marker: string, text: string, cls: string): HTMLElement {
     return h('div', { class: `diff-line ${cls}` }, [
         h('span', { class: 'diff-marker', text: marker }),
@@ -122,12 +132,29 @@ function diffLineRow(marker: string, text: string, cls: string): HTMLElement {
     ])
 }
 
+/** A modified line (has both an old and new counterpart): the marker/background mark the whole
+ *  line as before, but only the actually-changed words within it are highlighted. */
+function diffLineRowWords(marker: string, wordOps: DiffOp[], keep: 'add' | 'remove', cls: string): HTMLElement {
+    return h('div', { class: `diff-line ${cls}` }, [
+        h('span', { class: 'diff-marker', text: marker }),
+        h('span', { class: 'diff-text' }, wordSpans(wordOps, keep)),
+    ])
+}
+
 function renderInlineDiff(ops: DiffOp[]): HTMLElement {
     const wrap = h('div', { class: 'diff-inline' })
-    for (const op of ops) {
-        if (op.type === 'add') wrap.appendChild(diffLineRow('+', op.text, 'diff-line-add'))
-        else if (op.type === 'remove') wrap.appendChild(diffLineRow('-', op.text, 'diff-line-remove'))
-        else wrap.appendChild(diffLineRow(' ', op.text, 'diff-line-context'))
+    for (const row of buildSplitRows(ops)) {
+        if (row.equal) {
+            wrap.appendChild(diffLineRow(' ', row.left ?? '', 'diff-line-context'))
+        } else if (row.left !== null && row.right !== null) {
+            const wordOps = diffWords(row.left, row.right)
+            wrap.appendChild(diffLineRowWords('-', wordOps, 'remove', 'diff-line-remove'))
+            wrap.appendChild(diffLineRowWords('+', wordOps, 'add', 'diff-line-add'))
+        } else if (row.left !== null) {
+            wrap.appendChild(diffLineRow('-', row.left, 'diff-line-remove'))
+        } else if (row.right !== null) {
+            wrap.appendChild(diffLineRow('+', row.right, 'diff-line-add'))
+        }
     }
     return wrap
 }
@@ -137,11 +164,25 @@ function splitCell(text: string | null, side: 'old' | 'new', changed: boolean): 
     return h('div', { class: `diff-split-cell diff-${side}-cell${changed ? ' changed' : ''}` }, [h('span', { text })])
 }
 
+function splitCellWords(wordOps: DiffOp[], side: 'old' | 'new'): HTMLElement {
+    const keep = side === 'old' ? 'remove' : 'add'
+    return h('div', { class: `diff-split-cell diff-${side}-cell changed` }, wordSpans(wordOps, keep))
+}
+
 function renderSplitDiff(ops: DiffOp[]): HTMLElement {
     const wrap = h('div', { class: 'diff-split' })
     for (const row of buildSplitRows(ops)) {
-        wrap.appendChild(splitCell(row.left, 'old', !row.equal))
-        wrap.appendChild(splitCell(row.right, 'new', !row.equal))
+        if (row.equal) {
+            wrap.appendChild(splitCell(row.left, 'old', false))
+            wrap.appendChild(splitCell(row.right, 'new', false))
+        } else if (row.left !== null && row.right !== null) {
+            const wordOps = diffWords(row.left, row.right)
+            wrap.appendChild(splitCellWords(wordOps, 'old'))
+            wrap.appendChild(splitCellWords(wordOps, 'new'))
+        } else {
+            wrap.appendChild(splitCell(row.left, 'old', row.left !== null))
+            wrap.appendChild(splitCell(row.right, 'new', row.right !== null))
+        }
     }
     return wrap
 }

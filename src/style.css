@@ -644,6 +644,20 @@ body.drag-active .drag-overlay {
     opacity: 0.5;
 }
 
+.diff-word-add,
+.diff-word-remove {
+    border-radius: 2px;
+    padding: 0 1px;
+}
+
+.diff-word-add {
+    background: var(--success-border);
+}
+
+.diff-word-remove {
+    background: var(--danger-border);
+}
+
 /* --- Todo list --- */
 
 .todo-list {
