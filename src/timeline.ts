@@ -96,15 +96,36 @@ function asString(v: unknown): string | undefined {
 }
 
 /**
- * Genuine human-typed turns carry origin:{kind:"human"} (confirmed against real transcripts).
- * Everything else with a plain-string `user`-role message — a subagent's finished report handed
- * back to its orchestrator, a background task notification, an unrecognized injected note — is
- * still API-shaped as role:"user" (the Messages API has no "environment" role) but did not come
- * from the person at the keyboard, so it must not be rendered as if it did.
+ * IDE/session bookkeeping text wrapped in a recognizable shape — not something a person typed,
+ * even though it arrives as a plain user-role turn (confirmed against real transcripts: these
+ * show up with no `origin` field at all, same as genuine human text, so they can't be told apart
+ * by provenance metadata and have to be recognized by their literal shape instead).
  */
-function isHumanTyped(record: RawRecord): boolean {
+const SYNTHETIC_TAG_PATTERN = /^<(ide_opened_file|ide_selection|ide_diagnostics|system-reminder|teammate-message|fork-boilerplate)\b/
+const SYNTHETIC_PREFIX_PATTERNS = [
+    /^\[Request interrupted by user/,
+    /^Another Claude session sent a message:/,
+    /^This session is being continued from a previous conversation/,
+    /^## Context Usage/,
+]
+
+function isKnownSyntheticText(text: string): boolean {
+    const trimmed = text.trim()
+    return SYNTHETIC_TAG_PATTERN.test(trimmed) || SYNTHETIC_PREFIX_PATTERNS.some((p) => p.test(trimmed))
+}
+
+/**
+ * Genuine human-typed turns carry origin:{kind:"human"} when the harness recorded it, but most
+ * transcripts predate that field or omit it depending on entrypoint — so its absence must not by
+ * itself mean "not human". A subagent's finished report and other injected notes are still
+ * API-shaped as role:"user" (the Messages API has no "environment" role) but did not come from the
+ * person at the keyboard; those are caught separately (pendingSubagentReports, isKnownSyntheticText).
+ * Anything left over is treated as what it looks like: text a person typed.
+ */
+function isHumanTyped(record: RawRecord, text: string): boolean {
     const origin = record.origin as { kind?: unknown } | undefined
-    return !!origin && origin.kind === 'human'
+    if (origin) return origin.kind === 'human'
+    return !isKnownSyntheticText(text)
 }
 
 function describeAttachment(record: RawRecord): string {
@@ -205,7 +226,7 @@ function buildTimelineItems(records: RawRecord[], opts: BuildOptions = {}): Time
                 const content = rec.message?.content
                 if (typeof content === 'string') {
                     if (!handleTaggedCommand(content, items)) {
-                        if (isHumanTyped(record)) {
+                        if (isHumanTyped(record, content)) {
                             items.push({ kind: 'message', role: 'user', text: content, uuid: rec.uuid })
                         } else if (pendingSubagentReports > 0) {
                             pendingSubagentReports--
@@ -216,11 +237,27 @@ function buildTimelineItems(records: RawRecord[], opts: BuildOptions = {}): Time
                     }
                 } else if (Array.isArray(content)) {
                     for (const block of content) {
-                        if (block.type !== 'tool_result') continue
-                        const toolResultBlock = block as unknown as ToolResultBlock
-                        if (!toolUseNames.has(toolResultBlock.tool_use_id)) {
-                            const resolved = toolResults.get(toolResultBlock.tool_use_id)
-                            items.push({ kind: 'orphanResult', text: resolved?.text ?? extractResultText(toolResultBlock.content) })
+                        if (block.type === 'tool_result') {
+                            const toolResultBlock = block as unknown as ToolResultBlock
+                            if (!toolUseNames.has(toolResultBlock.tool_use_id)) {
+                                const resolved = toolResults.get(toolResultBlock.tool_use_id)
+                                items.push({ kind: 'orphanResult', text: resolved?.text ?? extractResultText(toolResultBlock.content) })
+                            }
+                            continue
+                        }
+
+                        if (block.type !== 'text') continue
+                        const text = asString((block as unknown as { text?: unknown }).text)
+                        if (!text || !text.trim()) continue
+                        if (handleTaggedCommand(text, items)) continue
+
+                        if (isHumanTyped(record, text)) {
+                            items.push({ kind: 'message', role: 'user', text, uuid: rec.uuid })
+                        } else if (pendingSubagentReports > 0) {
+                            pendingSubagentReports--
+                            items.push({ kind: 'injected', text, variant: 'subagentReport' })
+                        } else {
+                            items.push({ kind: 'injected', text, variant: 'other' })
                         }
                     }
                 }
